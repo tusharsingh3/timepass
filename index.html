@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f0c10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>KING — Movie Date</title>
+  <meta property="og:title" content="KING — Movie Date Invite" />
+  <meta property="og:description" content="Just you, me, and the big screen. Pick your plan in 4 taps." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <main class="shell">
+    <!-- Hero / RSVP -->
+    <header class="card hero" id="hero">
+      <div class="eyebrow">Admit Two &middot; Movie Date</div>
+      <h1 class="title">KING</h1>
+      <div class="divider" aria-hidden="true"></div>
+      <p class="subtitle">Just you, me, and the big screen.</p>
+
+      <div class="rsvp-row" id="rsvp-row">
+        <button type="button" id="btn-yes" class="btn btn-primary">Count me in</button>
+        <button type="button" id="btn-no" class="btn btn-ghost">Maybe later</button>
+      </div>
+    </header>
+
+    <!-- Progress bar -->
+    <div class="progress-wrap" aria-label="Progress">
+      <div class="progress-meta">
+        <span id="progress-label">0 of 4 answered</span>
+        <span id="progress-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+    </div>
+
+    <!-- 4 Questions -->
+    <form id="date-form" class="questions" novalidate>
+      <!-- Q1: When -->
+      <fieldset class="card section" data-q="date">
+        <div class="section-head">
+          <legend class="q-label">01 &middot; When?</legend>
+          <span class="q-value" id="val-date">Pick a day</span>
+        </div>
+        <div class="grid-2" id="date-chips">
+          <!-- Populated dynamically with upcoming Fri/Sat/Sun + custom -->
+        </div>
+        <input
+          id="custom-date"
+          type="date"
+          class="date-input hidden"
+          aria-label="Pick a custom date"
+        />
+      </fieldset>
+
+      <!-- Q2: Showtime -->
+      <fieldset class="card section" data-q="time">
+        <div class="section-head">
+          <legend class="q-label">02 &middot; Showtime?</legend>
+          <span class="q-value" id="val-time">Pick a slot</span>
+        </div>
+        <div class="grid-3" id="time-chips">
+          <button type="button" class="chip chip-stack" data-time="Afternoon (1–4 PM)" aria-pressed="false">
+            <span>Afternoon</span>
+            <small>1–4 PM</small>
+          </button>
+          <button type="button" class="chip chip-stack" data-time="Evening (5–7 PM)" aria-pressed="false">
+            <span>Evening</span>
+            <small>5–7 PM</small>
+          </button>
+          <button type="button" class="chip chip-stack" data-time="Night (8–10 PM)" aria-pressed="false">
+            <span>Night</span>
+            <small>8–10 PM</small>
+          </button>
+        </div>
+      </fieldset>
+
+      <!-- Q3: Snacks -->
+      <fieldset class="card section" data-q="snacks">
+        <div class="section-head">
+          <legend class="q-label">03 &middot; Snacks?</legend>
+          <span class="q-value">Multi-select</span>
+        </div>
+        <div class="chip-wrap" id="snack-chips">
+          <button type="button" class="chip chip-pill" data-snack="Salted popcorn" aria-pressed="false">Salted popcorn</button>
+          <button type="button" class="chip chip-pill" data-snack="Caramel popcorn" aria-pressed="false">Caramel popcorn</button>
+          <button type="button" class="chip chip-pill" data-snack="Nachos" aria-pressed="false">Nachos</button>
+          <button type="button" class="chip chip-pill" data-snack="Cold drink" aria-pressed="false">Cold drink</button>
+          <button type="button" class="chip chip-pill" data-snack="Coffee / Chai" aria-pressed="false">Coffee / Chai</button>
+          <button type="button" class="chip chip-pill" data-snack="Surprise me" aria-pressed="false">Surprise me</button>
+        </div>
+      </fieldset>
+
+      <!-- Q4: Before / After -->
+      <fieldset class="card section" data-q="after">
+        <div class="section-head">
+          <legend class="q-label">04 &middot; Before / After?</legend>
+          <span class="q-value">Multi-select</span>
+        </div>
+        <div class="chip-wrap" id="after-chips">
+          <button type="button" class="chip chip-pill" data-after="Dinner" aria-pressed="false">Dinner</button>
+          <button type="button" class="chip chip-pill" data-after="Ice cream" aria-pressed="false">Ice cream</button>
+          <button type="button" class="chip chip-pill" data-after="Long drive" aria-pressed="false">Long drive</button>
+          <button type="button" class="chip chip-pill" data-after="Coffee" aria-pressed="false">Coffee</button>
+          <button type="button" class="chip chip-pill" data-after="Straight home" aria-pressed="false">Straight home</button>
+        </div>
+      </fieldset>
+    </form>
+
+    <!-- Live Perforated Movie Ticket -->
+    <section class="ticket" aria-label="Movie ticket preview">
+      <div class="ticket-top">
+        <div>
+          <div class="ticket-eyebrow">Your Ticket</div>
+          <div class="ticket-title">KING</div>
+        </div>
+        <div class="ticket-admit">
+          <span>ADMIT 2</span>
+          <strong id="ticket-date">Date TBD</strong>
+        </div>
+      </div>
+      <div class="ticket-body">
+        <div class="ticket-row">
+          <span>Showtime</span>
+          <strong id="ticket-time">—</strong>
+        </div>
+        <div class="ticket-row">
+          <span>Snacks</span>
+          <strong id="ticket-snacks">—</strong>
+        </div>
+        <div class="ticket-row">
+          <span>Plan</span>
+          <strong id="ticket-after">—</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Actions -->
+    <footer class="actions">
+      <button type="button" id="btn-wa" class="btn btn-primary btn-block">Send on WhatsApp</button>
+      <div class="actions-row">
+        <button type="button" id="btn-copy" class="btn btn-secondary">Copy Summary</button>
+        <button type="button" id="btn-cal" class="btn btn-secondary">Add to Calendar</button>
+      </div>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
