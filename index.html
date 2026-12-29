@@ -110,6 +110,22 @@
           <button type="button" class="chip chip-pill" data-after="Straight home" aria-pressed="false">Straight home</button>
         </div>
       </fieldset>
+
+      <!-- Optional Note / Theatre -->
+      <fieldset class="card section" data-q="note">
+        <div class="section-head">
+          <legend class="q-label">Bonus &middot; Theatre or note?</legend>
+          <span class="q-value">Optional</span>
+        </div>
+        <input
+          id="note-input"
+          type="text"
+          maxlength="80"
+          class="date-input"
+          placeholder="e.g. PVR IMAX, recliner seats, pick me up at 6…"
+          aria-label="Preferred theatre or note"
+        />
+      </fieldset>
     </form>
 
     <!-- Live Perforated Movie Ticket -->
@@ -137,6 +153,10 @@
           <span>Plan</span>
           <strong id="ticket-after">—</strong>
         </div>
+        <div class="ticket-row hidden" id="ticket-note-row">
+          <span>Note</span>
+          <strong id="ticket-note">—</strong>
+        </div>
       </div>
     </section>
 
@@ -147,6 +167,11 @@
         <button type="button" id="btn-copy" class="btn btn-secondary">Copy Summary</button>
         <button type="button" id="btn-cal" class="btn btn-secondary">Add to Calendar</button>
       </div>
+      <div class="actions-row">
+        <button type="button" id="btn-png" class="btn btn-secondary">Save Ticket PNG</button>
+        <button type="button" id="btn-share-link" class="btn btn-secondary">Share Link</button>
+      </div>
+      <button type="button" id="btn-reset" class="btn-link">Reset choices</button>
     </footer>
   </main>
 

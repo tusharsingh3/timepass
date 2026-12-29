@@ -297,6 +297,24 @@ body {
   display: none;
 }
 
+.btn-link {
+  appearance: none;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  align-self: center;
+}
+
+.btn-link:hover {
+  color: var(--text);
+}
+
 /* Buttons */
 .btn {
   appearance: none;

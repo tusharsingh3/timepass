@@ -7,6 +7,7 @@
     time: "",
     snacks: new Set(),
     after: new Set(),
+    note: "",
     dodgeCount: 0,
   };
 
@@ -16,12 +17,15 @@
     timeChips: document.getElementById("time-chips"),
     snackChips: document.getElementById("snack-chips"),
     afterChips: document.getElementById("after-chips"),
+    noteInput: document.getElementById("note-input"),
     valDate: document.getElementById("val-date"),
     valTime: document.getElementById("val-time"),
     ticketDate: document.getElementById("ticket-date"),
     ticketTime: document.getElementById("ticket-time"),
     ticketSnacks: document.getElementById("ticket-snacks"),
     ticketAfter: document.getElementById("ticket-after"),
+    ticketNoteRow: document.getElementById("ticket-note-row"),
+    ticketNote: document.getElementById("ticket-note"),
     progressLabel: document.getElementById("progress-label"),
     progressPct: document.getElementById("progress-pct"),
     progressBar: document.getElementById("progress-bar"),
@@ -31,6 +35,9 @@
     btnWa: document.getElementById("btn-wa"),
     btnCopy: document.getElementById("btn-copy"),
     btnCal: document.getElementById("btn-cal"),
+    btnPng: document.getElementById("btn-png"),
+    btnShareLink: document.getElementById("btn-share-link"),
+    btnReset: document.getElementById("btn-reset"),
     toast: document.getElementById("toast"),
     confetti: document.getElementById("confetti"),
   };
@@ -127,6 +134,13 @@
     els.ticketTime.textContent = state.time || "—";
     els.ticketSnacks.textContent = state.snacks.size ? [...state.snacks].join(", ") : "—";
     els.ticketAfter.textContent = state.after.size ? [...state.after].join(", ") : "—";
+    if (state.note.trim()) {
+      els.ticketNote.textContent = state.note.trim();
+      els.ticketNoteRow.classList.remove("hidden");
+    } else {
+      els.ticketNote.textContent = "—";
+      els.ticketNoteRow.classList.add("hidden");
+    }
 
     const answered =
       (state.dateLabel ? 1 : 0) +
@@ -137,18 +151,78 @@
     els.progressLabel.textContent = `${answered} of 4 answered`;
     els.progressPct.textContent = `${pct}%`;
     els.progressBar.style.width = `${pct}%`;
+    syncUrlState();
+  }
+
+  function syncUrlState() {
+    if (!window.history || !window.history.replaceState) return;
+    const params = new URLSearchParams();
+    if (state.dateObj) params.set("date", toIsoDate(state.dateObj));
+    if (state.time) params.set("time", state.time);
+    if (state.snacks.size) params.set("snacks", [...state.snacks].join("|"));
+    if (state.after.size) params.set("after", [...state.after].join("|"));
+    if (state.note.trim()) params.set("note", state.note.trim());
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  }
+
+  function restoreFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const dateParam = params.get("date");
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      els.customDate.value = dateParam;
+      applyCustomDate(dateParam);
+      const customBtn = els.dateChips.lastElementChild;
+      if (customBtn) setPressed(customBtn, true);
+    }
+    const timeParam = params.get("time");
+    if (timeParam) {
+      els.timeChips.querySelectorAll(".chip").forEach((btn) => {
+        if (btn.dataset.time === timeParam) {
+          setPressed(btn, true);
+          state.time = timeParam;
+        }
+      });
+    }
+    const snacksParam = params.get("snacks");
+    if (snacksParam) {
+      const wanted = new Set(snacksParam.split("|"));
+      els.snackChips.querySelectorAll(".chip").forEach((btn) => {
+        if (wanted.has(btn.dataset.snack)) {
+          state.snacks.add(btn.dataset.snack);
+          setPressed(btn, true);
+        }
+      });
+    }
+    const afterParam = params.get("after");
+    if (afterParam) {
+      const wanted = new Set(afterParam.split("|"));
+      els.afterChips.querySelectorAll(".chip").forEach((btn) => {
+        if (wanted.has(btn.dataset.after)) {
+          state.after.add(btn.dataset.after);
+          setPressed(btn, true);
+        }
+      });
+    }
+    const noteParam = params.get("note");
+    if (noteParam) {
+      state.note = noteParam.slice(0, 80);
+      els.noteInput.value = state.note;
+    }
   }
 
   function buildSummary() {
     const snacks = state.snacks.size ? [...state.snacks].join(", ") : "Surprise me";
     const after = state.after.size ? [...state.after].join(", ") : "Decide later";
-    return [
+    const lines = [
       "Movie Date: KING (Admit 2)",
       `When: ${state.dateLabel || "Let's decide"}`,
       `Showtime: ${state.time || "Flexible"}`,
       `Snacks: ${snacks}`,
       `Before/After: ${after}`,
-    ].join("\n");
+    ];
+    if (state.note.trim()) lines.push(`Note: ${state.note.trim()}`);
+    return lines.join("\n");
   }
 
   let toastTimer = null;
@@ -345,6 +419,113 @@
     showToast("Calendar invite downloaded.");
   });
 
+  els.noteInput.addEventListener("input", (e) => {
+    state.note = e.target.value;
+    render();
+  });
+
+  // Download perforated ticket as crisp PNG via HTML5 Canvas
+  els.btnPng.addEventListener("click", () => {
+    const canvas = document.createElement("canvas");
+    const w = 720;
+    const h = state.note.trim() ? 450 : 400;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#17121a";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#d4af37";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText("ADMIT TWO · MOVIE DATE TICKET", 48, 66);
+
+    ctx.fillStyle = "#f7f2e7";
+    ctx.font = "700 44px Georgia, serif";
+    ctx.fillText("KING", 48, 120);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "700 20px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(state.dateLabel || "Date TBD", w - 48, 112);
+    ctx.textAlign = "left";
+
+    ctx.setLineDash([8, 8]);
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(40, 152);
+    ctx.lineTo(w - 40, 152);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const rows = [
+      ["Showtime", state.time || "Flexible"],
+      ["Snacks", state.snacks.size ? [...state.snacks].join(", ") : "Surprise me"],
+      ["Plan", state.after.size ? [...state.after].join(", ") : "Decide later"],
+    ];
+    if (state.note.trim()) rows.push(["Note", state.note.trim()]);
+
+    let y = 205;
+    rows.forEach(([label, val]) => {
+      ctx.fillStyle = "#a398a8";
+      ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(label.toUpperCase(), 48, y);
+      ctx.fillStyle = "#f7f2e7";
+      ctx.font = "500 20px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(val.slice(0, 48), 190, y);
+      y += 52;
+    });
+
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = "king-movie-ticket.png";
+    a.click();
+    showToast("Ticket PNG saved.");
+  });
+
+  // Share pre-filled URL via native Web Share API or clipboard
+  els.btnShareLink.addEventListener("click", async () => {
+    const shareUrl = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "KING — Movie Date", text: buildSummary(), url: shareUrl });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("Shareable link copied.");
+    } catch {
+      showToast("Copy link from address bar.");
+    }
+  });
+
+  // Reset all choices
+  els.btnReset.addEventListener("click", () => {
+    state.dateLabel = "";
+    state.dateObj = null;
+    state.time = "";
+    state.snacks.clear();
+    state.after.clear();
+    state.note = "";
+    els.customDate.value = "";
+    els.customDate.classList.add("hidden");
+    els.noteInput.value = "";
+    clearActive(els.dateChips);
+    clearActive(els.timeChips);
+    clearActive(els.snackChips);
+    clearActive(els.afterChips);
+    render();
+    showToast("Choices cleared.");
+  });
+
   initDateChips();
+  restoreFromUrl();
   render();
 })();
