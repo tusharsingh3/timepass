@@ -2,6 +2,14 @@
 
 A crisp, zero-dependency, mobile-first static web app for sending a playful movie date invite. Pick your date, showtime, snacks, after-movie plan, and optional theatre note in 4 quick taps, then share via WhatsApp, copy the summary, download an RFC 5545 `.ics` calendar invite, or save a perforated 2× Retina PNG ticket.
 
+## What You Can Do (User Features & Options)
+
+- **Build Your Date Plan in 4 Taps:** Pick a date (upcoming Fri/Sat/Sun presets or a custom date), choose a showtime slot, select snacks (like popcorn or nachos), and pick an after-movie plan (or tap **"Surprise me"** / **"Straight home"**), plus an optional theatre note.
+- **Customize the Invite for Anyone:** Open **"Customize this invite"** to set your own movie title, subtitle, admit label, recipient name, and sender name—creating a personalized shareable link with no coding needed.
+- **Playful RSVP & Live Ticket Preview:** Watch your perforated movie ticket update live as you tap options, with a confetti celebration and a playful dodging "Maybe later" button.
+- **Share or Save Anywhere:** Send directly via **WhatsApp**, copy the formatted plan summary, download a **`.ics` calendar invite**, or save a **high-res PNG ticket** to your phone.
+- **Private by Design:** All your choices live inside the link's `#hash` fragment (never sent to a server), with automatic local draft saving.
+
 ## Features
 
 - **Playful RSVP & Live Ticket:** Confetti celebration (delta-time, reduced-motion safe), smart dodging "Maybe later" button that never overlaps "Count me in", and a live perforated ticket preview.
