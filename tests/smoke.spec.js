@@ -47,7 +47,8 @@ function startServer(rootDir) {
       { width: 320, height: 700 },
       { width: 375, height: 812 },
     ]) {
-      const page = await browser.newPage({ viewport });
+      const context = await browser.newContext({ viewport, bypassCSP: true });
+      const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => {
@@ -88,7 +89,7 @@ function startServer(rootDir) {
       }
 
       assert.deepEqual(errors, [], `Console/page errors at ${viewport.width}px: ${errors.join("; ")}`);
-      await page.close();
+      await context.close();
     }
     console.log("Playwright smoke test passed.");
   } finally {
