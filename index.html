@@ -3,24 +3,45 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self' https://wa.me; object-src 'none';" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#0f0c10" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>KING — Movie Date</title>
+  <meta name="description" content="Just you, me, and the big screen. Pick your movie date plan in 4 quick taps and share your ticket." />
+  <meta property="og:type" content="website" />
   <meta property="og:title" content="KING — Movie Date Invite" />
   <meta property="og:description" content="Just you, me, and the big screen. Pick your plan in 4 taps." />
+  <meta property="og:image" content="og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="KING — Movie Date Invite" />
+  <meta name="twitter:description" content="Just you, me, and the big screen. Pick your plan in 4 taps." />
+  <meta name="twitter:image" content="og-card.png" />
+  <title>KING — Movie Date</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f0c10'/%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='none' stroke='%23d4af37' stroke-width='3'/%3E%3Ctext x='32' y='43' font-family='Georgia,serif' font-size='32' font-weight='700' text-anchor='middle' fill='%23ecc95d'%3EK%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="confetti" aria-hidden="true"></canvas>
 
   <main class="shell">
+    <!-- Dismissible pre-filled plan banner -->
+    <div id="prefill-banner" class="banner hidden" role="status" aria-live="polite">
+      <p id="prefill-banner-text" class="banner-text">Pre-filled plan loaded — tap any chip to tweak or confirm.</p>
+      <button type="button" id="btn-dismiss-banner" class="banner-close" aria-label="Dismiss notice">Dismiss</button>
+    </div>
+
     <!-- Hero / RSVP -->
     <header class="card hero" id="hero">
-      <div class="eyebrow">Admit Two &middot; Movie Date</div>
-      <h1 class="title">KING</h1>
+      <div class="eyebrow" id="hero-eyebrow">Admit Two &middot; Movie Date</div>
+      <h1 class="title" id="hero-title">KING</h1>
       <div class="divider" aria-hidden="true"></div>
-      <p class="subtitle">Just you, me, and the big screen.</p>
+      <p class="subtitle" id="hero-subtitle">Just you, me, and the big screen.</p>
+      <p class="for-line hidden" id="hero-for"></p>
 
       <div class="rsvp-row" id="rsvp-row">
         <button type="button" id="btn-yes" class="btn btn-primary">Count me in</button>
@@ -29,7 +50,16 @@
     </header>
 
     <!-- Progress bar -->
-    <div class="progress-wrap" aria-label="Progress">
+    <div
+      class="progress-wrap"
+      id="progress-wrap"
+      role="progressbar"
+      aria-label="Invite completion"
+      aria-valuemin="0"
+      aria-valuemax="4"
+      aria-valuenow="0"
+      aria-valuetext="0 of 4 answered"
+    >
       <div class="progress-meta">
         <span id="progress-label">0 of 4 answered</span>
         <span id="progress-pct">0%</span>
@@ -39,16 +69,14 @@
       </div>
     </div>
 
-    <!-- 4 Questions -->
+    <!-- 4 Questions + Optional Note -->
     <form id="date-form" class="questions" novalidate>
       <!-- Q1: When -->
       <fieldset class="card section" data-q="date">
-        <div class="section-head">
-          <legend class="q-label">01 &middot; When?</legend>
-          <span class="q-value" id="val-date">Pick a day</span>
-        </div>
+        <legend class="q-label">01 &middot; When?</legend>
+        <span class="q-value" id="val-date">Pick a day</span>
         <div class="grid-2" id="date-chips">
-          <!-- Populated dynamically with upcoming Fri/Sat/Sun + custom -->
+          <!-- Populated dynamically with chronological upcoming Fri/Sat/Sun + custom -->
         </div>
         <input
           id="custom-date"
@@ -60,10 +88,8 @@
 
       <!-- Q2: Showtime -->
       <fieldset class="card section" data-q="time">
-        <div class="section-head">
-          <legend class="q-label">02 &middot; Showtime?</legend>
-          <span class="q-value" id="val-time">Pick a slot</span>
-        </div>
+        <legend class="q-label">02 &middot; Showtime?</legend>
+        <span class="q-value" id="val-time">Pick a slot</span>
         <div class="grid-3" id="time-chips">
           <button type="button" class="chip chip-stack" data-time="Afternoon (1–4 PM)" aria-pressed="false">
             <span>Afternoon</span>
@@ -82,10 +108,8 @@
 
       <!-- Q3: Snacks -->
       <fieldset class="card section" data-q="snacks">
-        <div class="section-head">
-          <legend class="q-label">03 &middot; Snacks?</legend>
-          <span class="q-value">Multi-select</span>
-        </div>
+        <legend class="q-label">03 &middot; Snacks?</legend>
+        <span class="q-value">Multi-select</span>
         <div class="chip-wrap" id="snack-chips">
           <button type="button" class="chip chip-pill" data-snack="Salted popcorn" aria-pressed="false">Salted popcorn</button>
           <button type="button" class="chip chip-pill" data-snack="Caramel popcorn" aria-pressed="false">Caramel popcorn</button>
@@ -98,10 +122,8 @@
 
       <!-- Q4: Before / After -->
       <fieldset class="card section" data-q="after">
-        <div class="section-head">
-          <legend class="q-label">04 &middot; Before / After?</legend>
-          <span class="q-value">Multi-select</span>
-        </div>
+        <legend class="q-label">04 &middot; Before / After?</legend>
+        <span class="q-value">Multi-select</span>
         <div class="chip-wrap" id="after-chips">
           <button type="button" class="chip chip-pill" data-after="Dinner" aria-pressed="false">Dinner</button>
           <button type="button" class="chip chip-pill" data-after="Ice cream" aria-pressed="false">Ice cream</button>
@@ -113,10 +135,8 @@
 
       <!-- Optional Note / Theatre -->
       <fieldset class="card section" data-q="note">
-        <div class="section-head">
-          <legend class="q-label">Bonus &middot; Theatre or note?</legend>
-          <span class="q-value">Optional</span>
-        </div>
+        <legend class="q-label">Bonus &middot; Theatre or note?</legend>
+        <span class="q-value">Optional</span>
         <input
           id="note-input"
           type="text"
@@ -129,14 +149,14 @@
     </form>
 
     <!-- Live Perforated Movie Ticket -->
-    <section class="ticket" aria-label="Movie ticket preview">
+    <section class="ticket" aria-labelledby="ticket-heading">
       <div class="ticket-top">
         <div>
-          <div class="ticket-eyebrow">Your Ticket</div>
-          <div class="ticket-title">KING</div>
+          <div class="ticket-eyebrow" id="ticket-eyebrow">Your Ticket</div>
+          <h2 class="ticket-title" id="ticket-heading">KING</h2>
         </div>
         <div class="ticket-admit">
-          <span>ADMIT 2</span>
+          <span id="ticket-admit">ADMIT 2</span>
           <strong id="ticket-date">Date TBD</strong>
         </div>
       </div>
@@ -171,12 +191,45 @@
         <button type="button" id="btn-png" class="btn btn-secondary">Save Ticket PNG</button>
         <button type="button" id="btn-share-link" class="btn btn-secondary">Share Link</button>
       </div>
+
+      <!-- Collapsible Host Builder / Customizer -->
+      <details class="card customize-drawer" id="customize-drawer">
+        <summary class="customize-summary">Customize this invite</summary>
+        <div class="customize-body">
+          <p class="customize-hint">Personalize the movie title, subtitle, and names to generate a custom shareable invite link.</p>
+          <div class="customize-grid">
+            <label class="field-label" for="cfg-movie">
+              <span>Movie title</span>
+              <input id="cfg-movie" type="text" maxlength="40" class="date-input" placeholder="KING" />
+            </label>
+            <label class="field-label" for="cfg-admit">
+              <span>Admit label</span>
+              <input id="cfg-admit" type="text" maxlength="24" class="date-input" placeholder="Admit Two" />
+            </label>
+            <label class="field-label field-full" for="cfg-subtitle">
+              <span>Subtitle</span>
+              <input id="cfg-subtitle" type="text" maxlength="100" class="date-input" placeholder="Just you, me, and the big screen." />
+            </label>
+            <label class="field-label" for="cfg-to">
+              <span>To (optional)</span>
+              <input id="cfg-to" type="text" maxlength="32" class="date-input" placeholder="Recipient name" />
+            </label>
+            <label class="field-label" for="cfg-from">
+              <span>From (optional)</span>
+              <input id="cfg-from" type="text" maxlength="32" class="date-input" placeholder="Your name" />
+            </label>
+          </div>
+          <button type="button" id="btn-copy-custom-link" class="btn btn-secondary btn-block">Copy Custom Invite Link</button>
+        </div>
+      </details>
+
       <button type="button" id="btn-reset" class="btn-link">Reset choices</button>
     </footer>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="lib/helpers.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

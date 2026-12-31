@@ -1,6 +1,12 @@
 (function () {
   "use strict";
 
+  const H = window.TimepassHelpers;
+  if (!H) return;
+
+  const STORAGE_KEY = "timepass_draft_v1";
+  const URL_SYNC_DEBOUNCE_MS = 250;
+
   const state = {
     dateLabel: "",
     dateObj: null,
@@ -11,7 +17,23 @@
     dodgeCount: 0,
   };
 
+  let config = H.normalizeConfig(H.DEFAULT_CONFIG);
+  let urlSyncTimer = null;
+  let confettiRafId = null;
+  let toastTimer = null;
+  let toastClearTimer = null;
+  let customBtnEl = null;
+  const presetBtnMap = new Map();
+
   const els = {
+    prefillBanner: document.getElementById("prefill-banner"),
+    prefillBannerText: document.getElementById("prefill-banner-text"),
+    btnDismissBanner: document.getElementById("btn-dismiss-banner"),
+    hero: document.getElementById("hero"),
+    heroEyebrow: document.getElementById("hero-eyebrow"),
+    heroTitle: document.getElementById("hero-title"),
+    heroSubtitle: document.getElementById("hero-subtitle"),
+    heroFor: document.getElementById("hero-for"),
     dateChips: document.getElementById("date-chips"),
     customDate: document.getElementById("custom-date"),
     timeChips: document.getElementById("time-chips"),
@@ -20,12 +42,15 @@
     noteInput: document.getElementById("note-input"),
     valDate: document.getElementById("val-date"),
     valTime: document.getElementById("val-time"),
+    ticketHeading: document.getElementById("ticket-heading"),
+    ticketAdmit: document.getElementById("ticket-admit"),
     ticketDate: document.getElementById("ticket-date"),
     ticketTime: document.getElementById("ticket-time"),
     ticketSnacks: document.getElementById("ticket-snacks"),
     ticketAfter: document.getElementById("ticket-after"),
     ticketNoteRow: document.getElementById("ticket-note-row"),
     ticketNote: document.getElementById("ticket-note"),
+    progressWrap: document.getElementById("progress-wrap"),
     progressLabel: document.getElementById("progress-label"),
     progressPct: document.getElementById("progress-pct"),
     progressBar: document.getElementById("progress-bar"),
@@ -38,55 +63,65 @@
     btnPng: document.getElementById("btn-png"),
     btnShareLink: document.getElementById("btn-share-link"),
     btnReset: document.getElementById("btn-reset"),
+    cfgMovie: document.getElementById("cfg-movie"),
+    cfgAdmit: document.getElementById("cfg-admit"),
+    cfgSubtitle: document.getElementById("cfg-subtitle"),
+    cfgTo: document.getElementById("cfg-to"),
+    cfgFrom: document.getElementById("cfg-from"),
+    btnCopyCustomLink: document.getElementById("btn-copy-custom-link"),
     toast: document.getElementById("toast"),
     confetti: document.getElementById("confetti"),
   };
 
-  function nextWeekday(targetDay) {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    let diff = (targetDay - d.getDay() + 7) % 7;
-    if (diff === 0) diff = 0; // allow "today" if it's already Fri/Sat/Sun
-    d.setDate(d.getDate() + diff);
-    return d;
+  function prefersReducedMotion() {
+    try {
+      return Boolean(
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch {
+      return false;
+    }
   }
 
-  function formatShort(d) {
-    return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  }
-
-  function toIsoDate(d) {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+  function createChipContent(mainText, subText) {
+    const frag = document.createDocumentFragment();
+    const span = document.createElement("span");
+    span.textContent = mainText;
+    const small = document.createElement("small");
+    small.textContent = subText;
+    frag.appendChild(span);
+    frag.appendChild(small);
+    return frag;
   }
 
   function initDateChips() {
-    const presets = [
-      { label: "Friday", date: nextWeekday(5) },
-      { label: "Saturday", date: nextWeekday(6) },
-      { label: "Sunday", date: nextWeekday(0) },
-    ];
-
-    const todayIso = toIsoDate(new Date());
-    els.customDate.min = todayIso;
+    const presets = H.getWeekendPresets(new Date());
+    els.customDate.min = H.toIsoDate(new Date());
+    els.dateChips.textContent = "";
+    presetBtnMap.clear();
 
     presets.forEach((p) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "chip chip-date";
+      btn.dataset.iso = p.iso;
       btn.setAttribute("aria-pressed", "false");
-      const sub = toIsoDate(p.date) === todayIso ? "Today" : formatShort(p.date);
-      btn.innerHTML = `<span>${p.label}</span><small>${sub}</small>`;
+      btn.appendChild(createChipContent(p.label, p.sub));
       btn.addEventListener("click", () => {
+        const wasActive = btn.classList.contains("active");
         clearActive(els.dateChips);
-        setPressed(btn, true);
         els.customDate.classList.add("hidden");
-        state.dateObj = p.date;
-        state.dateLabel = `${p.label}, ${formatShort(p.date)}`;
+        if (wasActive) {
+          state.dateObj = null;
+          state.dateLabel = "";
+        } else {
+          setPressed(btn, true);
+          state.dateObj = p.date;
+          state.dateLabel = p.dateLabel;
+        }
         render();
       });
+      presetBtnMap.set(p.iso, { btn, preset: p });
       els.dateChips.appendChild(btn);
     });
 
@@ -94,27 +129,61 @@
     customBtn.type = "button";
     customBtn.className = "chip chip-date";
     customBtn.setAttribute("aria-pressed", "false");
-    customBtn.innerHTML = `<span>Pick date</span><small>Calendar</small>`;
+    customBtn.appendChild(createChipContent("Pick date", "Calendar"));
     customBtn.addEventListener("click", () => {
+      const wasActive = customBtn.classList.contains("active");
       clearActive(els.dateChips);
+      if (wasActive) {
+        els.customDate.classList.add("hidden");
+        state.dateObj = null;
+        state.dateLabel = "";
+        render();
+        return;
+      }
       setPressed(customBtn, true);
       els.customDate.classList.remove("hidden");
       els.customDate.focus();
-      if (els.customDate.value) applyCustomDate(els.customDate.value);
+      if (els.customDate.value) {
+        applyCustomDate(els.customDate.value, { silentInvalid: false });
+      } else {
+        state.dateObj = null;
+        state.dateLabel = "";
+        render();
+      }
     });
+    customBtnEl = customBtn;
     els.dateChips.appendChild(customBtn);
   }
 
-  function applyCustomDate(value) {
-    if (!value) return;
-    const d = new Date(value + "T00:00:00");
-    if (Number.isNaN(d.getTime())) return;
-    state.dateObj = d;
-    state.dateLabel = d.toLocaleDateString(undefined, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    });
+  function applyCustomDate(value, options) {
+    const opts = options || {};
+    if (!value) {
+      state.dateObj = null;
+      state.dateLabel = "";
+      render();
+      return;
+    }
+
+    const parsed = H.parseIsoDate(value);
+    if (!parsed) {
+      state.dateObj = null;
+      state.dateLabel = "";
+      if (!opts.silentInvalid) showToast("Please pick a valid date.");
+      render();
+      return;
+    }
+
+    if (!opts.allowPast && H.isPastDate(parsed, new Date())) {
+      els.customDate.value = "";
+      state.dateObj = null;
+      state.dateLabel = "";
+      showToast("Please pick today or a future date.");
+      render();
+      return;
+    }
+
+    state.dateObj = parsed;
+    state.dateLabel = H.formatDateLabel(parsed);
     render();
   }
 
@@ -127,15 +196,177 @@
     btn.setAttribute("aria-pressed", String(active));
   }
 
-  function render() {
+  function applyConfigToUi() {
+    document.title = `${config.movie} — Movie Date`;
+    els.heroEyebrow.textContent = `${config.admit} · Movie Date`;
+    els.heroTitle.textContent = config.movie;
+    els.heroSubtitle.textContent = config.subtitle;
+    els.ticketHeading.textContent = config.movie;
+    els.ticketAdmit.textContent = H.formatAdmitBadge(config.admit);
+
+    if (config.to || config.from) {
+      const parts = [];
+      if (config.to) parts.push(`For ${config.to}`);
+      if (config.from) parts.push(`from ${config.from}`);
+      els.heroFor.textContent = parts.join(" · ");
+      els.heroFor.classList.remove("hidden");
+    } else {
+      els.heroFor.textContent = "";
+      els.heroFor.classList.add("hidden");
+    }
+  }
+
+  function syncConfigInputs() {
+    els.cfgMovie.value = config.movie === H.DEFAULT_CONFIG.movie ? "" : config.movie;
+    els.cfgAdmit.value = config.admit === H.DEFAULT_CONFIG.admit ? "" : config.admit;
+    els.cfgSubtitle.value = config.subtitle === H.DEFAULT_CONFIG.subtitle ? "" : config.subtitle;
+    els.cfgTo.value = config.to;
+    els.cfgFrom.value = config.from;
+  }
+
+  function readConfigInputs() {
+    config = H.normalizeConfig({
+      movie: els.cfgMovie.value,
+      admit: els.cfgAdmit.value,
+      subtitle: els.cfgSubtitle.value,
+      to: els.cfgTo.value,
+      from: els.cfgFrom.value,
+    });
+    applyConfigToUi();
+    scheduleUrlSync();
+  }
+
+  function persistDraft() {
+    try {
+      const payload = {
+        dateIso: state.dateObj ? H.toIsoDate(state.dateObj) : "",
+        time: state.time,
+        snacks: [...state.snacks],
+        after: [...state.after],
+        note: state.note,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+
+  function clearDraft() {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function restoreDraft() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return false;
+      applyParsedState({
+        config: null,
+        dateObj: data.dateIso ? H.parseIsoDate(data.dateIso) : null,
+        dateIso: data.dateIso || "",
+        time: typeof data.time === "string" ? data.time : "",
+        snacks: Array.isArray(data.snacks) ? data.snacks : [],
+        after: Array.isArray(data.after) ? data.after : [],
+        note: typeof data.note === "string" ? data.note : "",
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function applyParsedState(parsed) {
+    if (parsed.config) {
+      config = parsed.config;
+      applyConfigToUi();
+      syncConfigInputs();
+    }
+
+    clearActive(els.dateChips);
+    els.customDate.classList.add("hidden");
+    els.customDate.value = "";
+    state.dateObj = null;
+    state.dateLabel = "";
+
+    if (parsed.dateObj) {
+      const iso = H.toIsoDate(parsed.dateObj);
+      const match = presetBtnMap.get(iso);
+      state.dateObj = parsed.dateObj;
+      state.dateLabel = H.formatDateLabel(parsed.dateObj);
+      if (match) {
+        setPressed(match.btn, true);
+      } else if (customBtnEl) {
+        setPressed(customBtnEl, true);
+        els.customDate.value = iso;
+        els.customDate.classList.remove("hidden");
+      }
+    }
+
+    clearActive(els.timeChips);
+    state.time = "";
+    if (parsed.time) {
+      els.timeChips.querySelectorAll(".chip").forEach((btn) => {
+        if (btn.dataset.time === parsed.time) {
+          setPressed(btn, true);
+          state.time = parsed.time;
+        }
+      });
+    }
+
+    clearActive(els.snackChips);
+    state.snacks.clear();
+    if (parsed.snacks && parsed.snacks.length) {
+      const wanted = new Set(parsed.snacks);
+      if (wanted.has("Surprise me") && wanted.size > 1) {
+        wanted.clear();
+        wanted.add("Surprise me");
+      }
+      els.snackChips.querySelectorAll(".chip").forEach((btn) => {
+        if (wanted.has(btn.dataset.snack)) {
+          state.snacks.add(btn.dataset.snack);
+          setPressed(btn, true);
+        }
+      });
+    }
+
+    clearActive(els.afterChips);
+    state.after.clear();
+    if (parsed.after && parsed.after.length) {
+      const wanted = new Set(parsed.after);
+      if (wanted.has("Straight home") && wanted.size > 1) {
+        wanted.clear();
+        wanted.add("Straight home");
+      }
+      els.afterChips.querySelectorAll(".chip").forEach((btn) => {
+        if (wanted.has(btn.dataset.after)) {
+          state.after.add(btn.dataset.after);
+          setPressed(btn, true);
+        }
+      });
+    }
+
+    const cleanNote = H.sanitizeControlChars(parsed.note, false).slice(0, H.NOTE_MAX_LENGTH);
+    state.note = cleanNote;
+    els.noteInput.value = cleanNote;
+  }
+
+  function render(options) {
+    const opts = options || {};
     els.valDate.textContent = state.dateLabel || "Pick a day";
     els.valTime.textContent = state.time ? state.time.split(" ")[0] : "Pick a slot";
     els.ticketDate.textContent = state.dateLabel || "Date TBD";
     els.ticketTime.textContent = state.time || "—";
     els.ticketSnacks.textContent = state.snacks.size ? [...state.snacks].join(", ") : "—";
     els.ticketAfter.textContent = state.after.size ? [...state.after].join(", ") : "—";
-    if (state.note.trim()) {
-      els.ticketNote.textContent = state.note.trim();
+
+    const trimmedNote = state.note.trim();
+    if (trimmedNote) {
+      els.ticketNote.textContent = trimmedNote;
       els.ticketNoteRow.classList.remove("hidden");
     } else {
       els.ticketNote.textContent = "—";
@@ -148,96 +379,133 @@
       (state.snacks.size ? 1 : 0) +
       (state.after.size ? 1 : 0);
     const pct = Math.round((answered / 4) * 100);
-    els.progressLabel.textContent = `${answered} of 4 answered`;
+    const labelText = `${answered} of 4 answered`;
+    els.progressLabel.textContent = labelText;
     els.progressPct.textContent = `${pct}%`;
     els.progressBar.style.width = `${pct}%`;
-    syncUrlState();
+    els.progressWrap.setAttribute("aria-valuenow", String(answered));
+    els.progressWrap.setAttribute("aria-valuetext", labelText);
+
+    if (!opts.skipPersist) {
+      persistDraft();
+      scheduleUrlSync();
+    }
   }
 
-  function syncUrlState() {
-    if (!window.history || !window.history.replaceState) return;
-    const params = new URLSearchParams();
-    if (state.dateObj) params.set("date", toIsoDate(state.dateObj));
-    if (state.time) params.set("time", state.time);
-    if (state.snacks.size) params.set("snacks", [...state.snacks].join("|"));
-    if (state.after.size) params.set("after", [...state.after].join("|"));
-    if (state.note.trim()) params.set("note", state.note.trim());
-    const qs = params.toString();
-    window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  function syncUrlStateNow() {
+    if (!window.history || typeof window.history.replaceState !== "function") return;
+    const encoded = H.encodeUrlState(state, config);
+    const nextUrl = encoded
+      ? `${window.location.pathname}#${encoded}`
+      : window.location.pathname;
+    try {
+      window.history.replaceState(null, "", nextUrl);
+    } catch {
+      // Ignore Safari rate-limit or file:// SecurityError
+    }
+  }
+
+  function scheduleUrlSync() {
+    clearTimeout(urlSyncTimer);
+    urlSyncTimer = setTimeout(syncUrlStateNow, URL_SYNC_DEBOUNCE_MS);
+  }
+
+  function showPrefillBanner(text) {
+    els.prefillBannerText.textContent = text;
+    els.prefillBanner.classList.remove("hidden");
   }
 
   function restoreFromUrl() {
-    const params = new URLSearchParams(window.location.search);
-    const dateParam = params.get("date");
-    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
-      els.customDate.value = dateParam;
-      applyCustomDate(dateParam);
-      const customBtn = els.dateChips.lastElementChild;
-      if (customBtn) setPressed(customBtn, true);
+    const parsed = H.decodeUrlState(window.location.hash, window.location.search);
+    if (parsed.source === "none") {
+      applyConfigToUi();
+      restoreDraft();
+      return;
     }
-    const timeParam = params.get("time");
-    if (timeParam) {
-      els.timeChips.querySelectorAll(".chip").forEach((btn) => {
-        if (btn.dataset.time === timeParam) {
-          setPressed(btn, true);
-          state.time = timeParam;
-        }
-      });
+
+    applyParsedState(parsed);
+    if (parsed.hasPlanState) {
+      const fromText = parsed.config.from ? ` from ${parsed.config.from}` : "";
+      showPrefillBanner(`Pre-filled plan${fromText} loaded — tap any chip to tweak or confirm.`);
     }
-    const snacksParam = params.get("snacks");
-    if (snacksParam) {
-      const wanted = new Set(snacksParam.split("|"));
-      els.snackChips.querySelectorAll(".chip").forEach((btn) => {
-        if (wanted.has(btn.dataset.snack)) {
-          state.snacks.add(btn.dataset.snack);
-          setPressed(btn, true);
-        }
-      });
+    if (parsed.invalidDate) {
+      showToast("Shared date was invalid and skipped.");
     }
-    const afterParam = params.get("after");
-    if (afterParam) {
-      const wanted = new Set(afterParam.split("|"));
-      els.afterChips.querySelectorAll(".chip").forEach((btn) => {
-        if (wanted.has(btn.dataset.after)) {
-          state.after.add(btn.dataset.after);
-          setPressed(btn, true);
-        }
-      });
-    }
-    const noteParam = params.get("note");
-    if (noteParam) {
-      state.note = noteParam.slice(0, 80);
-      els.noteInput.value = state.note;
+    // Migrate legacy ?query state to #hash safely once on load
+    if (parsed.source === "search") {
+      syncUrlStateNow();
     }
   }
 
-  function buildSummary() {
-    const snacks = state.snacks.size ? [...state.snacks].join(", ") : "Surprise me";
-    const after = state.after.size ? [...state.after].join(", ") : "Decide later";
-    const lines = [
-      "Movie Date: KING (Admit 2)",
-      `When: ${state.dateLabel || "Let's decide"}`,
-      `Showtime: ${state.time || "Flexible"}`,
-      `Snacks: ${snacks}`,
-      `Before/After: ${after}`,
-    ];
-    if (state.note.trim()) lines.push(`Note: ${state.note.trim()}`);
-    return lines.join("\n");
-  }
-
-  let toastTimer = null;
   function showToast(msg) {
-    els.toast.textContent = msg;
-    els.toast.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2300);
+    clearTimeout(toastClearTimer);
+    const isRepeat = els.toast.textContent === msg;
+    if (isRepeat) {
+      els.toast.textContent = "";
+      requestAnimationFrame(() => {
+        els.toast.textContent = msg;
+      });
+    } else {
+      els.toast.textContent = msg;
+    }
+    els.toast.classList.add("show");
+    toastTimer = setTimeout(() => {
+      els.toast.classList.remove("show");
+      toastClearTimer = setTimeout(() => {
+        els.toast.textContent = "";
+      }, 220);
+    }, 2300);
   }
 
-  // Confetti (tiny, zero deps)
+  // Shared clipboard helper with iOS readonly + selection range support
+  async function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to execCommand fallback
+      }
+    }
+
+    let ta = null;
+    try {
+      ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      if (typeof ta.setSelectionRange === "function") {
+        ta.setSelectionRange(0, text.length);
+      }
+      const ok = document.execCommand("copy");
+      return Boolean(ok);
+    } catch {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+  }
+
+  // Confetti (delta-time, single active rAF loop, null-safe)
   function launchConfetti() {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersReducedMotion()) return;
     const canvas = els.confetti;
+    if (!canvas || typeof canvas.getContext !== "function") return;
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    if (confettiRafId !== null) {
+      cancelAnimationFrame(confettiRafId);
+      confettiRafId = null;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -249,27 +517,33 @@
     const pieces = Array.from({ length: 55 }, () => ({
       x: w * 0.5 + (Math.random() - 0.5) * 90,
       y: h * 0.35,
-      vx: (Math.random() - 0.5) * 9,
-      vy: -6 - Math.random() * 7,
+      vx: (Math.random() - 0.5) * 540,
+      vy: -360 - Math.random() * 420,
       size: 5 + Math.random() * 5,
       rot: Math.random() * Math.PI * 2,
-      vr: (Math.random() - 0.5) * 0.25,
+      vr: (Math.random() - 0.5) * 14,
       color: colors[Math.floor(Math.random() * colors.length)],
-      life: 0,
+      elapsed: 0,
+      duration: 1.45,
     }));
 
-    let frame = 0;
-    function tick() {
-      frame += 1;
+    let lastTime = performance.now();
+    const startTime = lastTime;
+    const maxDurationMs = 1900;
+
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
       ctx.clearRect(0, 0, w, h);
+
       let alive = false;
-      pieces.forEach((p) => {
-        p.life += 1;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.28;
-        p.rot += p.vr;
-        const alpha = Math.max(0, 1 - p.life / 85);
+      for (const p of pieces) {
+        p.elapsed += dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 1000 * dt;
+        p.rot += p.vr * dt;
+        const alpha = Math.max(0, 1 - p.elapsed / p.duration);
         if (alpha > 0 && p.y < h + 20) alive = true;
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -278,140 +552,194 @@
         ctx.fillStyle = p.color;
         ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
         ctx.restore();
-      });
-      if (alive && frame < 110) {
-        requestAnimationFrame(tick);
+      }
+
+      if (alive && now - startTime < maxDurationMs) {
+        confettiRafId = requestAnimationFrame(tick);
       } else {
         ctx.clearRect(0, 0, w, h);
+        confettiRafId = null;
       }
     }
-    requestAnimationFrame(tick);
+
+    confettiRafId = requestAnimationFrame(tick);
   }
 
-  // Dodging "Maybe later" button (touch + mouse friendly, bounded)
+  // Dodging "Maybe later" button (never overlaps "Count me in", bounded in .hero, touch-scroll safe)
   const dodgePhrases = ["Maybe later", "Try again", "Nice try", "Nope", "Just say yes"];
-  function dodge(e) {
-    if (e && e.type === "touchstart") e.preventDefault();
+  function dodge() {
     state.dodgeCount += 1;
-    const maxOffset = Math.min(72, Math.max(36, (els.rsvpRow.clientWidth - 180) * 0.45));
-    const x = (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * maxOffset);
-    const y = (Math.random() > 0.5 ? 1 : -1) * (6 + Math.random() * 14);
-    els.btnNo.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
-    els.btnNo.textContent = dodgePhrases[state.dodgeCount % dodgePhrases.length];
+    const phraseIndex = 1 + ((state.dodgeCount - 1) % (dodgePhrases.length - 1));
+    els.btnNo.textContent = dodgePhrases[phraseIndex];
+
+    if (prefersReducedMotion()) {
+      els.btnNo.style.transform = "";
+      return;
+    }
+
+    const heroRect = els.hero.getBoundingClientRect();
+    const yesRect = els.btnYes.getBoundingClientRect();
+    const noRect = els.btnNo.getBoundingClientRect();
+
+    // Remove current transform mentally to compute natural origin
+    const currentTransform = els.btnNo.style.transform;
+    const match = /translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\s*\)/.exec(currentTransform || "");
+    const curX = match ? Number(match[1]) : 0;
+    const curY = match ? Number(match[2]) : 0;
+
+    const baseLeft = noRect.left - curX;
+    const baseTop = noRect.top - curY;
+    const pad = 16;
+
+    const minDx = heroRect.left + pad - baseLeft;
+    const maxDx = heroRect.right - pad - (baseLeft + noRect.width);
+    const minDy = Math.max(-16, heroRect.top + pad - baseTop);
+    const maxDy = Math.min(18, heroRect.bottom - pad - (baseTop + noRect.height));
+
+    const overlapsYes = (dx, dy) => {
+      const nLeft = baseLeft + dx - 6;
+      const nRight = nLeft + noRect.width + 12;
+      const nTop = baseTop + dy - 4;
+      const nBottom = nTop + noRect.height + 8;
+      return !(nRight < yesRect.left || nLeft > yesRect.right || nBottom < yesRect.top || nTop > yesRect.bottom);
+    };
+
+    let chosenX = 0;
+    let chosenY = 0;
+    if (maxDx > minDx && maxDy >= minDy) {
+      for (let i = 0; i < 16; i += 1) {
+        const candX = minDx + Math.random() * (maxDx - minDx);
+        const candY = minDy + Math.random() * (maxDy - minDy);
+        if (!overlapsYes(candX, candY) && Math.hypot(candX - curX, candY - curY) > 12) {
+          chosenX = candX;
+          chosenY = candY;
+          break;
+        }
+      }
+    }
+
+    els.btnNo.style.transform = `translate(${chosenX.toFixed(0)}px, ${chosenY.toFixed(0)}px)`;
   }
 
-  els.btnNo.addEventListener("mouseenter", dodge);
-  els.btnNo.addEventListener("touchstart", dodge, { passive: false });
+  function resetDodge() {
+    state.dodgeCount = 0;
+    els.btnNo.style.transform = "";
+    els.btnNo.textContent = dodgePhrases[0];
+  }
+
+  els.btnNo.addEventListener("pointerenter", (e) => {
+    if (e.pointerType === "mouse") dodge();
+  });
   els.btnNo.addEventListener("click", dodge);
+
+  els.btnDismissBanner.addEventListener("click", () => {
+    els.prefillBanner.classList.add("hidden");
+  });
 
   els.btnYes.addEventListener("click", () => {
     launchConfetti();
     showToast("Date locked. Pick your 4 answers.");
-    document.getElementById("date-form").scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-
-  // Custom date input
-  els.customDate.addEventListener("change", (e) => applyCustomDate(e.target.value));
-  els.customDate.addEventListener("input", (e) => applyCustomDate(e.target.value));
-
-  // Showtime single-select
-  els.timeChips.querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      clearActive(els.timeChips);
-      setPressed(btn, true);
-      state.time = btn.dataset.time;
-      render();
-    });
-  });
-
-  // Snacks multi-select
-  els.snackChips.querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const val = btn.dataset.snack;
-      const active = !state.snacks.has(val);
-      if (active) state.snacks.add(val);
-      else state.snacks.delete(val);
-      setPressed(btn, active);
-      render();
-    });
-  });
-
-  // After multi-select
-  els.afterChips.querySelectorAll(".chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const val = btn.dataset.after;
-      const active = !state.after.has(val);
-      if (active) state.after.add(val);
-      else state.after.delete(val);
-      setPressed(btn, active);
-      render();
-    });
-  });
-
-  // WhatsApp share (no hardcoded phone number since repo is public)
-  els.btnWa.addEventListener("click", () => {
-    launchConfetti();
-    const url = `https://wa.me/?text=${encodeURIComponent(buildSummary())}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-  });
-
-  // Copy summary with textarea fallback
-  els.btnCopy.addEventListener("click", async () => {
-    const text = buildSummary();
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        throw new Error("clipboard unavailable");
-      }
-      showToast("Summary copied.");
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      showToast("Summary copied.");
+    const form = document.getElementById("date-form");
+    if (form) {
+      form.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "start",
+      });
     }
   });
 
-  // Generate .ics calendar invite
-  function toIcsDate(d, hour) {
-    const pad = (n) => String(n).padStart(2, "0");
-    return (
-      `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
-      `T${pad(hour)}0000`
-    );
-  }
+  // Single deduplicated change listener for custom date
+  els.customDate.addEventListener("change", (e) => applyCustomDate(e.target.value));
 
+  // Showtime single-select (supports toggle off)
+  els.timeChips.querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wasActive = btn.classList.contains("active");
+      clearActive(els.timeChips);
+      if (wasActive) {
+        state.time = "";
+      } else {
+        setPressed(btn, true);
+        state.time = btn.dataset.time;
+      }
+      render();
+    });
+  });
+
+  // Snacks multi-select with mutually exclusive "Surprise me"
+  els.snackChips.querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.snack;
+      state.snacks = H.toggleExclusiveChoice(state.snacks, val, "Surprise me");
+      els.snackChips.querySelectorAll(".chip").forEach((b) => {
+        setPressed(b, state.snacks.has(b.dataset.snack));
+      });
+      render();
+    });
+  });
+
+  // After multi-select with mutually exclusive "Straight home"
+  els.afterChips.querySelectorAll(".chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.after;
+      state.after = H.toggleExclusiveChoice(state.after, val, "Straight home");
+      els.afterChips.querySelectorAll(".chip").forEach((b) => {
+        setPressed(b, state.after.has(b.dataset.after));
+      });
+      render();
+    });
+  });
+
+  els.noteInput.addEventListener("input", (e) => {
+    state.note = H.sanitizeControlChars(e.target.value, false).slice(0, H.NOTE_MAX_LENGTH);
+    render();
+  });
+
+  // Customizable invite generator inputs
+  [els.cfgMovie, els.cfgAdmit, els.cfgSubtitle, els.cfgTo, els.cfgFrom].forEach((input) => {
+    input.addEventListener("input", readConfigInputs);
+  });
+
+  els.btnCopyCustomLink.addEventListener("click", async () => {
+    readConfigInputs();
+    syncUrlStateNow();
+    const ok = await copyText(window.location.href);
+    showToast(ok ? "Custom invite link copied." : "Copy link from address bar.");
+  });
+
+  // WhatsApp share with popup-blocker fallback
+  els.btnWa.addEventListener("click", () => {
+    launchConfetti();
+    const url = `https://wa.me/?text=${encodeURIComponent(H.buildSummary(state, config))}`;
+    const opened = window.open(url, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      window.location.href = url;
+    }
+  });
+
+  // Copy summary with accurate error reporting
+  els.btnCopy.addEventListener("click", async () => {
+    const ok = await copyText(H.buildSummary(state, config));
+    showToast(ok ? "Summary copied." : "Could not copy summary. Please copy manually.");
+  });
+
+  // RFC 5545 compliant .ics calendar invite
   els.btnCal.addEventListener("click", () => {
-    const d = state.dateObj || nextWeekday(6);
-    let startHour = 17;
-    if (state.time.startsWith("Afternoon")) startHour = 14;
-    else if (state.time.startsWith("Night")) startHour = 20;
-
-    const desc = buildSummary().replace(/\n/g, "\\n");
-    const ics = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//KING Movie Date//EN",
-      "BEGIN:VEVENT",
-      `DTSTART:${toIcsDate(d, startHour)}`,
-      `DTEND:${toIcsDate(d, startHour + 3)}`,
-      "SUMMARY:Movie Date: KING",
-      `DESCRIPTION:${desc}`,
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n");
+    const ics = H.buildIcs(state, config);
+    if (!ics) {
+      showToast("Pick a date first to add to your calendar.");
+      els.dateChips.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "center",
+      });
+      return;
+    }
 
     const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "king-movie-date.ics";
+    a.download = `${H.slugifyFilename(config.movie)}-movie-date.ics`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -419,49 +747,24 @@
     showToast("Calendar invite downloaded.");
   });
 
-  els.noteInput.addEventListener("input", (e) => {
-    state.note = e.target.value;
-    render();
-  });
-
-  // Download perforated ticket as crisp PNG via HTML5 Canvas
+  // Download perforated ticket as crisp 2x Retina PNG with word wrapping
   els.btnPng.addEventListener("click", () => {
-    const canvas = document.createElement("canvas");
+    const scale = 2;
     const w = 720;
-    const h = state.note.trim() ? 450 : 400;
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
+    const padX = 48;
+    const valueX = 190;
+    const maxValWidth = w - valueX - padX;
+    const lineHeight = 28;
+    const rowGap = 24;
 
-    ctx.fillStyle = "#17121a";
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "#d4af37";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(18, 18, w - 36, h - 36);
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+    if (!measureCtx) {
+      showToast("Unable to generate ticket image on this browser.");
+      return;
+    }
 
-    ctx.fillStyle = "#d4af37";
-    ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText("ADMIT TWO · MOVIE DATE TICKET", 48, 66);
-
-    ctx.fillStyle = "#f7f2e7";
-    ctx.font = "700 44px Georgia, serif";
-    ctx.fillText("KING", 48, 120);
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#d4af37";
-    ctx.font = "700 20px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(state.dateLabel || "Date TBD", w - 48, 112);
-    ctx.textAlign = "left";
-
-    ctx.setLineDash([8, 8]);
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(40, 152);
-    ctx.lineTo(w - 40, 152);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
+    measureCtx.font = "500 20px -apple-system, BlinkMacSystemFont, sans-serif";
     const rows = [
       ["Showtime", state.time || "Flexible"],
       ["Snacks", state.snacks.size ? [...state.snacks].join(", ") : "Surprise me"],
@@ -469,44 +772,132 @@
     ];
     if (state.note.trim()) rows.push(["Note", state.note.trim()]);
 
+    const wrappedRows = rows.map(([label, val]) => ({
+      label,
+      lines: H.wrapCanvasText(measureCtx, val, maxValWidth),
+    }));
+
+    const rowsHeight = wrappedRows.reduce(
+      (sum, r) => sum + Math.max(1, r.lines.length) * lineHeight + rowGap,
+      0
+    );
+    const h = Math.max(400, 195 + rowsHeight + 28);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w * scale;
+    canvas.height = h * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      showToast("Unable to generate ticket image on this browser.");
+      return;
+    }
+    ctx.scale(scale, scale);
+
+    // Background & outer gold border
+    ctx.fillStyle = "#17121a";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#d4af37";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    // Header
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(`${config.admit.toUpperCase()} · MOVIE DATE TICKET`, padX, 66);
+
+    ctx.fillStyle = "#f7f2e7";
+    ctx.font = "700 42px Georgia, serif";
+    const titleLines = H.wrapCanvasText(ctx, config.movie, 420);
+    ctx.fillText(titleLines[0] || config.movie, padX, 118);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#d4af37";
+    ctx.font = "700 20px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(state.dateLabel || "Date TBD", w - padX, 112);
+    ctx.textAlign = "left";
+
+    // Perforated divider + semicircular notches
+    const divY = 152;
+    ctx.setLineDash([8, 8]);
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(40, divY);
+    ctx.lineTo(w - 40, divY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#0f0c10";
+    ctx.beginPath();
+    ctx.arc(18, divY, 16, -Math.PI / 2, Math.PI / 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(w - 18, divY, 16, Math.PI / 2, (Math.PI * 3) / 2);
+    ctx.fill();
+
+    // Rows
     let y = 205;
-    rows.forEach(([label, val]) => {
-      ctx.fillStyle = "#a398a8";
-      ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(label.toUpperCase(), 48, y);
+    wrappedRows.forEach(({ label, lines }) => {
+      ctx.fillStyle = "#b5a994";
+      ctx.font = "600 15px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(label.toUpperCase(), padX, y);
+
       ctx.fillStyle = "#f7f2e7";
       ctx.font = "500 20px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(val.slice(0, 48), 190, y);
-      y += 52;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, valueX, y + idx * lineHeight);
+      });
+      y += lines.length * lineHeight + rowGap;
     });
 
-    const a = document.createElement("a");
-    a.href = canvas.toDataURL("image/png");
-    a.download = "king-movie-ticket.png";
-    a.click();
-    showToast("Ticket PNG saved.");
+    const filename = `${H.slugifyFilename(config.movie)}-movie-ticket.png`;
+    const triggerDownload = (href, revokeAfter) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (revokeAfter) {
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }
+      showToast("Ticket PNG saved.");
+    };
+
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          triggerDownload(canvas.toDataURL("image/png"), false);
+          return;
+        }
+        triggerDownload(URL.createObjectURL(blob), true);
+      }, "image/png");
+    } else {
+      triggerDownload(canvas.toDataURL("image/png"), false);
+    }
   });
 
-  // Share pre-filled URL via native Web Share API or clipboard
+  // Share pre-filled URL via native Web Share API or clipboard (silent on AbortError)
   els.btnShareLink.addEventListener("click", async () => {
+    syncUrlStateNow();
     const shareUrl = window.location.href;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "KING — Movie Date", text: buildSummary(), url: shareUrl });
+        await navigator.share({
+          title: `${config.movie} — Movie Date`,
+          text: H.buildSummary(state, config),
+          url: shareUrl,
+        });
         return;
-      } catch {
-        // fallback to clipboard
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
       }
     }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      showToast("Shareable link copied.");
-    } catch {
-      showToast("Copy link from address bar.");
-    }
+    const ok = await copyText(shareUrl);
+    showToast(ok ? "Shareable link copied." : "Copy link from address bar.");
   });
 
-  // Reset all choices
+  // Reset all choices (including dodge button & draft storage)
   els.btnReset.addEventListener("click", () => {
     state.dateLabel = "";
     state.dateObj = null;
@@ -521,11 +912,15 @@
     clearActive(els.timeChips);
     clearActive(els.snackChips);
     clearActive(els.afterChips);
+    els.prefillBanner.classList.add("hidden");
+    resetDodge();
+    clearDraft();
     render();
+    syncUrlStateNow();
     showToast("Choices cleared.");
   });
 
   initDateChips();
   restoreFromUrl();
-  render();
+  render({ skipPersist: true });
 })();
