@@ -68,6 +68,9 @@ function startServer(rootDir) {
       assert.equal(progressVal, "4");
       assert.equal(await page.locator("#ticket-snacks").textContent(), "Surprise me");
 
+      // Let CSS chip transitions settle before contrast check
+      await page.waitForTimeout(300);
+
       // Check zero horizontal overflow
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1
