@@ -246,17 +246,26 @@
         note: state.note,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota or private-mode errors
+    } catch (err) {
+      console.debug("Failed to persist draft:", err);
     }
   }
 
   function clearDraft() {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
+    } catch (err) {
+      console.debug("Failed to clear draft:", err);
     }
+  }
+
+  function sanitizeDraftList(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((item) => typeof item === "string")
+      .map((item) => H.sanitizeControlChars(item, false).trim().slice(0, H.LIST_ITEM_MAX_LENGTH))
+      .filter(Boolean)
+      .slice(0, H.LIST_MAX_ITEMS);
   }
 
   function restoreDraft() {
@@ -268,14 +277,19 @@
       applyParsedState({
         config: null,
         dateObj: data.dateIso ? H.parseIsoDate(data.dateIso) : null,
-        dateIso: data.dateIso || "",
-        time: typeof data.time === "string" ? data.time : "",
-        snacks: Array.isArray(data.snacks) ? data.snacks : [],
-        after: Array.isArray(data.after) ? data.after : [],
-        note: typeof data.note === "string" ? data.note : "",
+        dateIso: typeof data.dateIso === "string" ? data.dateIso : "",
+        time: typeof data.time === "string"
+          ? H.sanitizeControlChars(data.time, false).trim().slice(0, H.TIME_MAX_LENGTH)
+          : "",
+        snacks: sanitizeDraftList(data.snacks),
+        after: sanitizeDraftList(data.after),
+        note: typeof data.note === "string"
+          ? H.sanitizeControlChars(data.note, false).trim().slice(0, H.NOTE_MAX_LENGTH)
+          : "",
       });
       return true;
-    } catch {
+    } catch (err) {
+      console.debug("Failed to restore draft:", err);
       return false;
     }
   }
@@ -400,8 +414,8 @@
       : window.location.pathname;
     try {
       window.history.replaceState(null, "", nextUrl);
-    } catch {
-      // Ignore Safari rate-limit or file:// SecurityError
+    } catch (err) {
+      console.debug("Failed to sync URL state:", err);
     }
   }
 
