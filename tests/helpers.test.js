@@ -161,6 +161,21 @@ describe("URL hash state codec & config normalization", () => {
     assert.equal(cfg.movie.length, H.CONFIG_LIMITS.movie);
     assert.equal(cfg.subtitle, H.DEFAULT_CONFIG.subtitle);
   });
+
+  it("bounds time, snacks, and after fields when decoding URL state", () => {
+    const longTime = "T".repeat(100);
+    const manySnacks = Array.from({ length: 30 }, (_, i) => `snack-${i}-${"x".repeat(50)}`).join("|");
+    const manyAfter = Array.from({ length: 30 }, (_, i) => `after-${i}-${"y".repeat(50)}`).join("|");
+    const decoded = H.decodeUrlState(
+      `#time=${encodeURIComponent(longTime)}&snacks=${encodeURIComponent(manySnacks)}&after=${encodeURIComponent(manyAfter)}`,
+      ""
+    );
+    assert.equal(decoded.time.length, H.TIME_MAX_LENGTH);
+    assert.equal(decoded.snacks.length, H.LIST_MAX_ITEMS);
+    assert.ok(decoded.snacks.every((s) => s.length <= H.LIST_ITEM_MAX_LENGTH));
+    assert.equal(decoded.after.length, H.LIST_MAX_ITEMS);
+    assert.ok(decoded.after.every((s) => s.length <= H.LIST_ITEM_MAX_LENGTH));
+  });
 });
 
 describe("Summary & filename helpers", () => {
